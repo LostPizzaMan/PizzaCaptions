@@ -1,0 +1,37 @@
+{
+  "id": "cohere-stream",
+  "kind": "asr",
+  "name": "Cohere Transcribe 2.0 (GPU, streaming)",
+  "description": "Cohere Transcribe 2.0 (2026), streamed live on GPU with rolling previews.",
+  "protocol": 1,
+  "experimental": true,
+  "entry": "engine_server.py",
+  "python": "python/python.exe",
+  "models_engine": "cohere",
+  "languages": [
+    "en",
+    "ja",
+    "auto",
+    "zh",
+    "ko",
+    "vi",
+    "ar",
+    "fr",
+    "de",
+    "es",
+    "it",
+    "pt",
+    "nl",
+    "pl",
+    "el"
+  ],
+  "models": [
+    "nano",
+    "full"
+  ],
+  "model_labels": {
+    "nano": "Nano (~473 MB, GPU)",
+    "full": "Full (~2.3 GB, GPU)"
+  },
+  "default_model": "nano"
+}

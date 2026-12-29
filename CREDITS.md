@@ -28,8 +28,15 @@ Pizza Captions is built on the following open-source projects and models.
   © Qwen, in the [GGUF conversion](https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF)
   published by ggml-org.
 
+- **[Cohere Transcribe 2.0](https://huggingface.co/CohereLabs/cohere-transcribe-2.0)**
+  and **[2.0 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)**
+  models - Apache-2.0 © Cohere Labs, in the GGUF conversions
+  ([2.0](https://huggingface.co/ggml-org/cohere-transcribe-2.0-GGUF),
+  [Nano](https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF))
+  published by ggml-org.
+
 - **[llama.cpp](https://github.com/ggml-org/llama.cpp)** - MIT
-  © 2023-2026 The ggml authors. The GGUF inference runtime behind the two engines
+  © 2023-2026 The ggml authors. The GGUF inference runtime behind the engines
   above.
 
 - **[Nemotron 3.5 ASR Streaming](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b)**

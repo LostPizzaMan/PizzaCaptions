@@ -73,6 +73,8 @@ class EngineCatalog:
                         app_val = manifests.get(m["id"], {}).get(field)
                         if app_val:
                             m[field] = app_val
+                    if source == "installed" and m["id"] in manifests:
+                        m["experimental"] = bool(manifests[m["id"]].get("experimental"))
                     manifests[m["id"]] = m
                 except Exception as e:
                     logger.warning("Skipping bad engine manifest %s: %s", mf, e)

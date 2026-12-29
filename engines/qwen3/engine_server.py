@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -38,6 +39,11 @@ FLUSH_PEAK = 1e-4
 FLUSH_HOLD = 0.35
 
 CONTEXT_TOKENS = int(os.environ.get("QWEN3_CONTEXT", "4096"))
+MAX_TOKENS = int(os.environ.get("QWEN3_MAX_TOKENS", "384"))
+DRY_MULTIPLIER = float(os.environ.get("QWEN3_DRY_MULTIPLIER", "0.8"))
+DRY_ALLOWED_LEN = int(os.environ.get("QWEN3_DRY_ALLOWED_LENGTH", "3"))
+DRY_LAST_N = int(os.environ.get("QWEN3_DRY_LAST_N", "64"))
+_REPEAT_RE = re.compile(r"(.{1,12}?)\1{9,}")
 
 ASR_MARKER = "<asr_text>"
 
@@ -67,7 +73,11 @@ def _start_llama_server(models_dir: Path) -> tuple[subprocess.Popen, int]:
     port = _free_port()
     cmd = [str(exe), "-m", str(model), "--mmproj", str(mmproj),
            "-ngl", "99", "--mmproj-offload",
-           "-c", str(CONTEXT_TOKENS), "-np", "1",
+           "-c", str(CONTEXT_TOKENS),
+           "--dry-multiplier", str(DRY_MULTIPLIER),
+           "--dry-allowed-length", str(DRY_ALLOWED_LEN),
+           "--dry-penalty-last-n", str(DRY_LAST_N),
+           "-np", "1",
            "--host", "127.0.0.1", "--port", str(port),
            "-t", str(max(1, (os.cpu_count() or 4) // 2))]
     logger.info("Starting llama-server on 127.0.0.1:%d", port)
@@ -100,6 +110,12 @@ def _wav_bytes(samples_f32: np.ndarray) -> bytes:
         w.writeframes(pcm.tobytes())
     return buf.getvalue()
 
+def _collapse_repeats(text: str) -> str:
+    return _REPEAT_RE.sub(
+        lambda m: m.group(1) * (3 if len(m.group(1)) == 1 else 2),
+        text,
+    )
+
 def _transcribe(samples_f32: np.ndarray) -> str:
     if len(samples_f32) < SAMPLE_RATE * 0.05:
         return ""
@@ -110,7 +126,7 @@ def _transcribe(samples_f32: np.ndarray) -> str:
                 "data": base64.b64encode(_wav_bytes(samples_f32)).decode(),
                 "format": "wav"}}]}],
         "temperature": 0,
-        "max_tokens": 512,
+        "max_tokens": MAX_TOKENS,
     }
     req = urllib_request.Request(
         f"http://127.0.0.1:{_server_port}/v1/chat/completions",
@@ -121,7 +137,7 @@ def _transcribe(samples_f32: np.ndarray) -> str:
     text = out["choices"][0]["message"]["content"]
     if ASR_MARKER in text:
         text = text.split(ASR_MARKER, 1)[1]
-    return text.replace("</asr_text>", " ").strip()
+    return _collapse_repeats(text.replace("</asr_text>", " ").strip())
 
 app = FastAPI()
 

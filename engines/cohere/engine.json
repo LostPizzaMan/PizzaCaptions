@@ -1,0 +1,35 @@
+{
+  "id": "cohere",
+  "kind": "asr",
+  "name": "Cohere Transcribe 2.0 (CPU/GPU, accurate)",
+  "description": "Cohere Transcribe 2.0 (2026), fast and accurate across 14 languages on CPU or GPU.",
+  "protocol": 1,
+  "entry": "engine_server.py",
+  "python": "python/python.exe",
+  "languages": [
+    "en",
+    "ja",
+    "auto",
+    "zh",
+    "ko",
+    "vi",
+    "ar",
+    "fr",
+    "de",
+    "es",
+    "it",
+    "pt",
+    "nl",
+    "pl",
+    "el"
+  ],
+  "models": [
+    "nano",
+    "full"
+  ],
+  "model_labels": {
+    "nano": "Nano (~473 MB, CPU/GPU)",
+    "full": "Full (~2.3 GB, GPU)"
+  },
+  "default_model": "nano"
+}

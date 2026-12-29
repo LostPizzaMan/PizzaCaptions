@@ -2,7 +2,7 @@ import { $, $$, escHtml, label } from '../lib/util.js';
 import { state } from '../lib/state.js';
 import * as api from '../lib/api.js';
 import { dialog, toast, setTog, togState, closePop, closeDrawer, closeMenus, openMenu } from '../lib/ui.js';
-import { targetLangOpts, tgtName } from '../core/lang.js';
+import { targetLangOpts, tgtName, langName } from '../core/lang.js';
 import { engById, engName, engRank } from '../core/engines.js';
 
 let host = null;
@@ -627,14 +627,52 @@ export function initSettings(h) { host = h; }
     });
   }
 
+  var engOpenModels = {};
+  var engOpenLangs = {};
+
+  var ENGINE_SECTIONS = [
+    { id: 'accurate', title: 'Accurate (whole-sentence)',
+      note: 'Waits for a pause, then decodes the full sentence for best accuracy.',
+      ids: ['cohere', 'parakeet', 'whisper-batch', 'qwen3'] },
+    { id: 'streaming', title: 'Streaming (live)',
+      note: 'Shows live previews as you speak or during nonstop video.',
+      ids: ['cohere-stream', 'nemotron-stream', 'parakeet-stream', 'whisper'] },
+    { id: 'legacy', title: 'Legacy',
+      note: 'Superseded engines kept for compatibility.',
+      ids: ['nano'] },
+  ];
+
+  function engineSectionId(e) {
+    for (var i = 0; i < ENGINE_SECTIONS.length; i++) {
+      if (ENGINE_SECTIONS[i].ids.indexOf(e.id) >= 0) return ENGINE_SECTIONS[i].id;
+    }
+    return /-stream$/.test(e.id) ? 'streaming' : 'accurate';
+  }
+
   async function setLoadEngines() {
     var wrap = $('#set-eng-list');
     var data; try { data = await api.getEngines(); } catch (e) { wrap.innerHTML = '<div class="snote">Could not load engines.</div>'; return; }
+    state.engineInfo = data;
     wrap.innerHTML = '';
+    var sorted = (data.engines || []).slice()
+      .sort(function (a, b) { return engRank(a.id) - engRank(b.id) || a.name.localeCompare(b.name); });
+    var buckets = { accurate: [], streaming: [], legacy: [] };
+    sorted.forEach(function (e) { buckets[engineSectionId(e)].push(e); });
 
-    (data.engines || []).slice()
-      .sort(function (a, b) { return engRank(a.id) - engRank(b.id) || a.name.localeCompare(b.name); })
-      .forEach(function (e) { wrap.appendChild(engCard(e)); });
+    ENGINE_SECTIONS.forEach(function (sec) {
+      var items = buckets[sec.id] || [];
+      if (!items.length) return;
+      var group = document.createElement('div');
+      group.className = 'esec';
+      var head = document.createElement('div'); head.className = 'esec-head';
+      var ttl = document.createElement('div'); ttl.className = 'esec-h'; ttl.textContent = sec.title;
+      var note = document.createElement('div'); note.className = 'esec-n'; note.textContent = sec.note;
+      head.appendChild(ttl); head.appendChild(note);
+      group.appendChild(head);
+      items.forEach(function (e) { group.appendChild(engCard(e)); });
+      wrap.appendChild(group);
+    });
+
     var free = null;
     for (var i = 0; i < (data.engines || []).length; i++) {
       if (data.engines[i].installed) {
@@ -651,6 +689,34 @@ export function initSettings(h) { host = h; }
     }
   }
 
+  function engBuildLangPanel(e, codes) {
+    var names = codes.map(function (c) { return langName(c); })
+      .sort(function (a, b) { return a.localeCompare(b); });
+    var panel = document.createElement('div'); panel.className = 'elangs'; panel.hidden = !engOpenLangs[e.id];
+    var list = document.createElement('div'); list.className = 'elang-list';
+    function renderList(q) {
+      var needle = (q || '').trim().toLowerCase();
+      var shown = needle ? names.filter(function (n) { return n.toLowerCase().indexOf(needle) >= 0; }) : names;
+      list.innerHTML = '';
+      if (!shown.length) {
+        var empty = document.createElement('span'); empty.className = 'snote'; empty.textContent = 'No matching language.';
+        list.appendChild(empty);
+        return;
+      }
+      list.textContent = shown.join(' · ');
+    }
+    if (names.length > 30) {
+      var inp = document.createElement('input');
+      inp.type = 'text'; inp.className = 'sinp elang-inp';
+      inp.placeholder = 'Check a language (' + names.length + ' supported)…';
+      inp.addEventListener('input', function () { renderList(inp.value); });
+      panel.appendChild(inp);
+    }
+    renderList('');
+    panel.appendChild(list);
+    return panel;
+  }
+
   function engCard(e) {
     var card = document.createElement('div'); card.className = 'ecard'; card.dataset.eng = e.id;
     var top = document.createElement('div'); top.className = 'etop';
@@ -663,6 +729,7 @@ export function initSettings(h) { host = h; }
       var tag = document.createElement('span'); tag.className = 'etag'; tag.textContent = t;
       name.appendChild(tag);
     });
+    if (e.id === 'cohere') { var rt = document.createElement('span'); rt.className = 'etag rec'; rt.textContent = 'recommended'; name.appendChild(rt); }
     if (e.experimental) { var tg = document.createElement('span'); tg.className = 'etag exp'; tg.textContent = 'experimental'; name.appendChild(tg); }
     var stat = document.createElement('div'); stat.className = 'estat' + (e.installed ? ' ok' : ''); stat.textContent = e.installed ? 'Installed' : 'Not installed';
     var removable = e.installed && e.source === 'installed';
@@ -670,16 +737,41 @@ export function initSettings(h) { host = h; }
     btn.textContent = e.installed ? (removable ? 'Uninstall' : 'Built in') : 'Install';
     if (e.installed && !removable) btn.disabled = true;
     var prog = document.createElement('div'); prog.className = 'eprog'; prog.hidden = true;
+    var modFold = document.createElement('div'); modFold.className = 'efold'; modFold.hidden = true;
+    var modSlot = document.createElement('div'); modSlot.className = 'efold-head';
     var models = document.createElement('div'); models.className = 'emodels'; models.hidden = true;
+    modFold.appendChild(modSlot); modFold.appendChild(models);
+
     top.appendChild(name); top.appendChild(stat); top.appendChild(btn);
     card.appendChild(top);
     if (e.description) { var desc = document.createElement('div'); desc.className = 'edesc'; desc.textContent = e.description; card.appendChild(desc); }
-    card.appendChild(prog); card.appendChild(models);
+    card.appendChild(prog);
+    card.appendChild(modFold);
+
+    var langCodes = (e.languages || []).filter(function (c) { return c && c !== 'auto' && c !== 'multi'; });
+    if (langCodes.length) {
+      var langFold = document.createElement('div'); langFold.className = 'efold';
+      var langPanel = engBuildLangPanel(e, langCodes);
+      var lBtn = document.createElement('button'); lBtn.type = 'button'; lBtn.className = 'etog';
+      function syncLangBtn() {
+        lBtn.textContent = (engOpenLangs[e.id] ? '▾ ' : '▸ ') + 'Languages';
+      }
+      syncLangBtn();
+      lBtn.addEventListener('click', function () {
+        engOpenLangs[e.id] = !engOpenLangs[e.id];
+        langPanel.hidden = !engOpenLangs[e.id];
+        syncLangBtn();
+      });
+      langFold.appendChild(lBtn);
+      langFold.appendChild(langPanel);
+      card.appendChild(langFold);
+    }
+
     btn.addEventListener('click', function () {
       if (engBusy) return;
       if (e.installed) engUninstall(e, btn, prog); else engInstall(e, btn, prog);
     });
-    if (e.installed) engLoadModels(e, models);
+    if (e.installed) engLoadModels(e, models, modFold, modSlot);
     return card;
   }
 
@@ -702,12 +794,44 @@ export function initSettings(h) { host = h; }
     engBusy = false; setLoadEngines(); refreshEnginesEverywhere();
   }
 
-  var SHARED_MODELS = { 'whisper': 'whisper-batch', 'whisper-batch': 'whisper', 'parakeet': 'parakeet-stream', 'parakeet-stream': 'parakeet' };
+  var SHARED_MODELS = {
+    'whisper': 'whisper-batch', 'whisper-batch': 'whisper',
+    'parakeet': 'parakeet-stream', 'parakeet-stream': 'parakeet',
+    'cohere': 'cohere-stream', 'cohere-stream': 'cohere'
+  };
 
-  async function engLoadModels(e, box) {
+  async function engLoadModels(e, box, foot, modSlot) {
     var m; try { m = await api.getModels(e.id); } catch (err) { return; }
     if (!m.models || m.models.length <= 1) { box.hidden = true; return; }
-    box.hidden = false; box.innerHTML = '';
+    var totalBytes = m.models.reduce(function (acc, md) { return acc + (md.installed ? (md.size_bytes || 0) : 0); }, 0);
+    var partner = SHARED_MODELS[e.id];
+    var partnerInstalled = !!(partner && engById(partner) && engById(partner).installed);
+
+    if (foot && modSlot) {
+      foot.hidden = false;
+      modSlot.innerHTML = '';
+      var mBtn = document.createElement('button'); mBtn.type = 'button'; mBtn.className = 'etog';
+      function syncModBtn() {
+        mBtn.innerHTML = '';
+        var lbl = document.createElement('span');
+        lbl.textContent = (engOpenModels[e.id] ? '▾ ' : '▸ ') + 'Models';
+        mBtn.appendChild(lbl);
+        if (totalBytes > 0) {
+          var sz = document.createElement('span'); sz.className = 'etog-sz';
+          sz.textContent = fmtBytes(totalBytes) + ' used';
+          mBtn.appendChild(sz);
+        }
+      }
+      syncModBtn();
+      mBtn.addEventListener('click', function () {
+        engOpenModels[e.id] = !engOpenModels[e.id];
+        box.hidden = !engOpenModels[e.id];
+        syncModBtn();
+      });
+      modSlot.appendChild(mBtn);
+    }
+
+    box.hidden = !engOpenModels[e.id]; box.innerHTML = '';
     m.models.forEach(function (md) {
       var r = document.createElement('div'); r.className = 'mrow2';
       var nm = document.createElement('span'); nm.className = 'mn'; nm.textContent = md.label || md.id; r.appendChild(nm);
@@ -718,7 +842,7 @@ export function initSettings(h) { host = h; }
       var b = document.createElement('button'); b.className = 'sbtn';
       if (md.installed) {
         b.textContent = 'Delete'; b.classList.add('warn');
-        b.addEventListener('click', function () { if (!engBusy) engDelModel(e, md, box); });
+        b.addEventListener('click', function () { if (!engBusy) engDelModel(e, md, box, foot, modSlot); });
       } else if (md.can_download !== false) {
         b.textContent = 'Download';
         b.addEventListener('click', function () { if (!engBusy) engDlModel(e, md, r, b); });
@@ -727,10 +851,8 @@ export function initSettings(h) { host = h; }
       box.appendChild(r);
     });
 
-    var partner = SHARED_MODELS[e.id];
-    if (partner && engById(partner) && engById(partner).installed) {
+    if (partnerInstalled) {
       var snote = document.createElement('div'); snote.className = 'snote shared';
-
       snote.textContent = 'Shared with ' + engName(partner) + ': one download serves both, deleting frees both.';
       box.appendChild(snote);
     }
@@ -750,7 +872,7 @@ export function initSettings(h) { host = h; }
     watchEngineJob(e.id);
   }
 
-  async function engDelModel(e, md, box) {
+  async function engDelModel(e, md, box, foot, modSlot) {
     var go = await dialog({ k: 'Delete model', h: 'Delete ' + (md.label || md.id) + '?',
       p: 'You can download it again later.', ok: 'Delete', cancel: 'Cancel', danger: true });
     if (!go) return;
@@ -764,7 +886,7 @@ export function initSettings(h) { host = h; }
       toast('warn', '', (b && b.detail) || 'Could not delete the model.');
       return;
     }
-    engLoadModels(e, box); setLoadEngines();
+    engLoadModels(e, box, foot, modSlot); setLoadEngines();
   }
 
   async function setLoadDictionary() {
@@ -853,10 +975,12 @@ export function initSettings(h) { host = h; }
   }
 
   var ttsChars = [];
+  var ttsPacks = [];
 
   async function setLoadVoices() {
     var wrap = $('#set-tts-list');
     var st = {}; try { st = await api.getTtsStatus(); } catch (e) { wrap.innerHTML = '<div class="snote">Could not load voices.</div>'; return; }
+    ttsPacks = st.packs || [];
     wrap.innerHTML = '';
     (st.packs || []).forEach(function (p) { wrap.appendChild(ttsPackCard(p, st.vc_runtime || {})); });
 
@@ -898,21 +1022,26 @@ export function initSettings(h) { host = h; }
     return card;
   }
 
-  async function ttsInstallPack(p, btn, prog) {
-    if (p.agreement_required && !p.terms_accepted) {
-      var lic = p.license || {};
-      var pHtml = 'This voice requires accepting its license'
-        + (lic.name ? ' (<b>' + escHtml(lic.name) + '</b>)' : '') + '.'
-        + (lic.summary ? '<br><br>' + escHtml(lic.summary) : '');
-      var links = (lic.terms_urls || []).filter(function (t) { return t && t.url; });
-      if (links.length) {
-        pHtml += '<br><br>' + links.map(function (t) {
-          return '<a href="' + escHtml(t.url) + '" target="_blank" rel="noopener">' + escHtml(t.label || 'Terms') + ' ↗</a>';
-        }).join(' &middot; ');
-      }
-      if (!(await dialog({ k: 'License', h: 'Accept the license and download?', p: pHtml, ok: 'Accept and download', cancel: 'Cancel' }))) return;
-      try { await api.acceptTts(p.id); } catch (e) {}
+  async function ttsEnsureLicense(p) {
+    if (!p || !p.agreement_required || p.terms_accepted) return true;
+    var lic = p.license || {};
+    var pHtml = 'This voice requires accepting its license'
+      + (lic.name ? ' (<b>' + escHtml(lic.name) + '</b>)' : '') + '.'
+      + (lic.summary ? '<br><br>' + escHtml(lic.summary) : '');
+    var links = (lic.terms_urls || []).filter(function (t) { return t && t.url; });
+    if (links.length) {
+      pHtml += '<br><br>' + links.map(function (t) {
+        return '<a href="' + escHtml(t.url) + '" target="_blank" rel="noopener">' + escHtml(t.label || 'Terms') + ' ↗</a>';
+      }).join(' &middot; ');
     }
+    if (!(await dialog({ k: 'License', h: 'Accept the license and download?', p: pHtml, ok: 'Accept and download', cancel: 'Cancel' }))) return false;
+    try { var r = await api.acceptTts(p.id); if (!r.ok) return false; } catch (e) { return false; }
+    p.terms_accepted = true;
+    return true;
+  }
+
+  async function ttsInstallPack(p, btn, prog) {
+    if (!(await ttsEnsureLicense(p))) return;
     engBusy = true; btn.disabled = true; prog.hidden = false; prog.textContent = 'Installing…';
     try { await api.installEngine(p.id); }
     catch (e) { prog.textContent = 'Failed to start.'; engBusy = false; btn.disabled = false; return; }
@@ -951,17 +1080,30 @@ export function initSettings(h) { host = h; }
   }
 
   async function ttsDlChar(ch, btn) {
+    var label = btn.textContent;
+    var vv = ttsPacks.find(function (p) { return p.id === 'voicevox'; });
+    if (!(await ttsEnsureLicense(vv))) return;
     engBusy = true; btn.disabled = true; btn.textContent = '…';
-    try { await api.downloadVoice(ch.speaker); }
-    catch (e) { engBusy = false; btn.disabled = false; return; }
-    await new Promise(function (res) {
+    var detail = '';
+    try {
+      var resp = await api.downloadVoice(ch.speaker);
+      if (!resp.ok) { try { detail = (await resp.json()).detail; } catch (e2) {} detail = detail || 'Could not start the download.'; }
+    } catch (e) { detail = 'Could not reach the app to start the download.'; }
+    if (detail) {
+      engBusy = false; btn.disabled = false; btn.textContent = label;
+      toast('warn', '', detail);
+      return;
+    }
+    var s = await new Promise(function (res) {
       var t = setInterval(async function () {
         var s = {}; try { s = await api.getVoiceDownloadStatus(); } catch (e) {}
         if (s.detail) btn.textContent = s.detail;
         if (s.done || s.error) { clearInterval(t); res(s); }
       }, 800);
     });
-    engBusy = false; ttsLoadCatalogRefresh();
+    engBusy = false;
+    if (s.error) toast('bad', '', 'Voice download failed: ' + s.error);
+    ttsLoadCatalogRefresh();
   }
 
   async function ttsLoadCatalogRefresh() {

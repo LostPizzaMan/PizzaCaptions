@@ -92,6 +92,8 @@ def _engine_holds_model(engine: str, model: str, rid: str, rmodel: str, rlang) -
         lang = rlang if (rlang and rlang != "auto") else _get_stt_language()
         slot_model = "parakeet-ja" if lang == "ja" else "parakeet-tdt-0.6b-v3-int8"
         return slot_model == model
+    if engine == "cohere" and rid in ("cohere", "cohere-stream"):
+        return rmodel == model
     return False
 
 def _model_held_by_slot(engine: str, model: str) -> bool:
@@ -149,6 +151,20 @@ def list_models(engine: str):
             "size_bytes": size, "est_download": "742 MB",
             "can_download": False, "active": True,
         })
+    elif engine in ("cohere", "cohere-stream"):
+        root = engine_install.MODELS_DIR / "cohere"
+        active = next((s.mgr.model for s in list(_slots.values())
+                       if s.mgr.engine_id == engine and s.thread.is_alive()), None)
+        active = active or _model_for(engine)
+        for mid, spec in engine_install.COHERE_MODELS.items():
+            paths = [root / fname for fname in spec["files"]]
+            installed = all(p.exists() for p in paths)
+            size = sum(_path_size(p) for p in paths)
+            items.append({
+                "id": mid, "label": spec["label"], "installed": installed,
+                "size_bytes": size, "est_download": spec["est"],
+                "can_download": True, "active": mid == active,
+            })
     else:
         raise HTTPException(status_code=404, detail=f"Unknown engine: {engine}")
     total = sum(i["size_bytes"] for i in items)
@@ -161,6 +177,8 @@ async def model_download(payload: dict = Body(...)):
     engine, model = payload.get("engine"), payload.get("model")
     if engine == "parakeet-stream":
         engine = "parakeet"
+    elif engine == "cohere-stream":
+        engine = "cohere"
     if engine in ("whisper", "whisper-batch"):
         py = manifest = None
         for eid in (engine, "whisper-batch" if engine == "whisper" else "whisper"):
@@ -175,6 +193,12 @@ async def model_download(payload: dict = Body(...)):
         want_decoder = (engine == "whisper" and manifest["id"] == "whisper")
         decoder_only = want_decoder and _whisper_installed(model, "whisper-batch")
         if not engine_install.start_whisper_model_download(py, model, want_decoder, decoder_only):
+            raise HTTPException(status_code=409, detail="Another download/install is already running")
+        return {"ok": True}
+    if engine == "cohere":
+        if model not in engine_install.COHERE_MODELS:
+            raise HTTPException(status_code=404, detail=f"Unknown model: {model}")
+        if not engine_install.start_cohere_model_download(model):
             raise HTTPException(status_code=409, detail="Another download/install is already running")
         return {"ok": True}
     if engine != "parakeet" or model not in engine_install.PARAKEET_MODEL_ARCHIVES:
@@ -193,6 +217,8 @@ async def model_delete(payload: dict = Body(...)):
     engine, model = payload.get("engine"), payload.get("model")
     if engine == "parakeet-stream":
         engine = "parakeet"
+    elif engine == "cohere-stream":
+        engine = "cohere"
     if _model_held_by_slot(engine, str(model)):
         raise HTTPException(status_code=409, detail="Model is in use. Stop capture first, then delete it.")
     if engine in ("whisper", "whisper-batch"):
@@ -205,6 +231,12 @@ async def model_delete(payload: dict = Body(...)):
             raise HTTPException(status_code=404, detail=f"Unknown model: {model}")
         d = engine_install.MODELS_DIR / "parakeet" / str(model)
         targets = [d] if d.exists() else []
+    elif engine == "cohere":
+        spec = engine_install.COHERE_MODELS.get(str(model))
+        if spec is None:
+            raise HTTPException(status_code=404, detail=f"Unknown model: {model}")
+        root = engine_install.MODELS_DIR / "cohere"
+        targets = [root / fname for fname in spec["files"] if (root / fname).exists()]
     else:
         raise HTTPException(status_code=404, detail=f"Unknown engine: {engine}")
     freed = 0

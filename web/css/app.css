@@ -1621,6 +1621,36 @@ ruby rt {
   color: #c0492b;
 }
 
+.esec {
+  margin-top: 20px;
+}
+
+.esec:first-child {
+  margin-top: 10px;
+}
+
+.esec-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 6px;
+}
+
+.esec-h {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.esec-n {
+  font-size: 11px;
+  color: var(--muted);
+}
+
 .ecard {
   border: 1px solid var(--edge);
   border-radius: 10px;
@@ -1641,6 +1671,7 @@ ruby rt {
   color: var(--ink);
   flex: 1;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 7px;
 }
@@ -1660,6 +1691,11 @@ ruby rt {
 .etag.exp {
   color: var(--acc);
   border-color: color-mix(in srgb, var(--acc) 45%, transparent);
+}
+
+.etag.rec {
+  color: var(--good);
+  border-color: color-mix(in srgb, var(--good) 45%, transparent);
 }
 
 .estat {
@@ -1684,10 +1720,67 @@ ruby rt {
   line-height: 1.45;
 }
 
-.emodels {
-  margin-top: 10px;
+.efold {
+  margin-top: 9px;
   border-top: 1px solid var(--hair);
-  padding-top: 8px;
+  padding-top: 7px;
+}
+
+.efold[hidden] {
+  display: none;
+}
+
+.efold + .efold {
+  margin-top: 7px;
+}
+
+.etog {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.etog:hover {
+  color: var(--ink);
+}
+
+.etog-sz {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.emodels {
+  margin-top: 6px;
+  padding-left: 12px;
+}
+
+.elangs {
+  margin-top: 6px;
+  padding-left: 12px;
+}
+
+.elang-inp {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin-bottom: 8px;
+  font-size: 11.5px;
+  padding: 5px 8px;
+}
+
+.elang-list {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.6;
 }
 
 .mrow2 {

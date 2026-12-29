@@ -40,7 +40,7 @@ from hallucinations import DEFAULT_BLOCKED_PHRASES
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
-APP_VERSION = "0.6.1"
+APP_VERSION = "0.6.2"
 
 VRC_OSC_IP = "127.0.0.1"
 VRC_OSC_PORT = 9000
@@ -430,6 +430,7 @@ def engines():
                 "description": m.get("description", ""),
                 "languages": m.get("languages", []),
                 "models": m.get("models", []),
+                "model_labels": m.get("model_labels") or {},
                 "default_model": m.get("default_model"),
                 "installed": m["_available"],
                 "source": m["_source"],

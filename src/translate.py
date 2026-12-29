@@ -224,11 +224,37 @@ def _extract_lmstudio(data: dict) -> str:
     detail = data.get("error", {}).get("message") if isinstance(data.get("error"), dict) else data.get("error")
     raise RuntimeError(f"LM Studio returned no translation: {detail or data}")
 
+_PLAMO_T, _PLAMO_M = "<|plamo:tag|>", "<|plamo:msg|>"
+_PLAMO_K, _PLAMO_V = "<|plamo:key|>", "<|plamo:val|>"
+
+def _is_plamo(model: str | None) -> bool:
+    return "plamo" in (model or "").lower() and "translate" in (model or "").lower()
+
+def _to_plamo_lang(bcp47: str | None) -> str:
+    if not bcp47:
+        return "en"
+    low = bcp47.lower()
+    if low.startswith("zh"):
+        return "zh-hant" if any(r in low for r in ("tw", "hk", "mo", "hant")) else "zh-hans"
+    return low.split("-")[0]
+
+def _plamo_request(base_url: str, model: str, text: str, target: str | None) -> tuple:
+    p = urllib_parse.urlsplit(base_url)
+    url = f"{p.scheme}://{p.netloc}/v1/completions"
+    prompt = (f"{_PLAMO_T}dataset{_PLAMO_M}translation\n"
+              f"{_PLAMO_T}input{_PLAMO_M}{text}\n"
+              f"{_PLAMO_T}output{_PLAMO_K}lang{_PLAMO_V}{_to_plamo_lang(target)}{_PLAMO_M}")
+    body = {"model": model, "prompt": prompt, "temperature": 0, "max_tokens": 512,
+            "stop": [_PLAMO_T, "<|plamo:bos|>"]}
+    return url, body, {}, lambda d: d["choices"][0]["text"]
+
 def _llm_request(backend: str, text: str, target: str | None) -> tuple:
     messages = [
         {"role": "system", "content": _system_prompt(target)},
         {"role": "user",   "content": _wrap(text)},
     ]
+    if backend == "lmstudio" and _is_plamo(LMSTUDIO_MODEL):
+        return _plamo_request(LMSTUDIO_URL, LMSTUDIO_MODEL, text, target)
     if backend == "lmstudio":
         return (f"{LMSTUDIO_URL.rstrip('/')}/chat",
                 {"model": LMSTUDIO_MODEL, "system_prompt": _system_prompt(target),

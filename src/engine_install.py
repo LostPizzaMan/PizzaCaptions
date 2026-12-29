@@ -70,6 +70,35 @@ QWEN3_MODEL_FILES = {
     "mmproj-Qwen3-ASR-1.7B-Q8_0.gguf": f"{_QWEN3_GGUF}/mmproj-Qwen3-ASR-1.7B-Q8_0.gguf",
 }
 
+_LLAMACPP_COHERE_REL = "https://github.com/ggml-org/llama.cpp/releases/download/b13791"
+COHERE_CUDA_RUNTIME_URLS = (
+    f"{_LLAMACPP_COHERE_REL}/llama-b13791-bin-win-cuda-12.4-x64.zip",
+    f"{_LLAMACPP_COHERE_REL}/cudart-llama-bin-win-cuda-12.4-x64.zip",
+)
+COHERE_VULKAN_RUNTIME_URLS = (
+    f"{_LLAMACPP_COHERE_REL}/llama-b13791-bin-win-vulkan-x64.zip",
+)
+_COHERE_NANO_GGUF = "https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/main"
+_COHERE_2B_GGUF = "https://huggingface.co/ggml-org/cohere-transcribe-2.0-GGUF/resolve/main"
+COHERE_MODELS = {
+    "nano": {
+        "label": "Nano (450M, CPU or GPU)",
+        "est": "473 MB",
+        "files": {
+            "cohere-transcribe-2.0-nano-Q8_0.gguf": f"{_COHERE_NANO_GGUF}/cohere-transcribe-2.0-nano-Q8_0.gguf",
+            "mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf": f"{_COHERE_NANO_GGUF}/mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf",
+        },
+    },
+    "full": {
+        "label": "Full (2B, best accuracy, GPU)",
+        "est": "2.3 GB",
+        "files": {
+            "cohere-transcribe-2.0-Q8_0.gguf": f"{_COHERE_2B_GGUF}/cohere-transcribe-2.0-Q8_0.gguf",
+            "mmproj-cohere-transcribe-2.0-Q8_0.gguf": f"{_COHERE_2B_GGUF}/mmproj-cohere-transcribe-2.0-Q8_0.gguf",
+        },
+    },
+}
+
 _PPOCR_HF = "https://huggingface.co/PaddlePaddle"
 _PPOCR_FILES = ("inference.onnx", "inference.json", "inference.yml")
 OCR_MODEL_REPOS = {
@@ -590,6 +619,67 @@ def _install_qwen3_runtime():
     if not (bin_dir / "llama-server.exe").exists():
         raise RuntimeError("llama-server.exe missing from the llama.cpp CUDA archive")
 
+def _install_cohere_runtime():
+    bin_dir = MODELS_DIR / "cohere" / "bin"
+    need_cuda = _has_nvidia_gpu()
+    if (bin_dir / "llama-server.exe").exists() and (
+        not need_cuda or (bin_dir / "cublas64_12.dll").exists()
+    ):
+        return
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    urls = COHERE_CUDA_RUNTIME_URLS if need_cuda else COHERE_VULKAN_RUNTIME_URLS
+    for url in urls:
+        archive = CACHE_DIR / url.rsplit("/", 1)[-1]
+        _download(url, archive, "downloading-runtime")
+        _set_job(phase="extracting-runtime", detail="")
+        def _x(archive=archive):
+            with zipfile.ZipFile(archive) as zf:
+                for member in zf.namelist():
+                    if member.endswith("/"):
+                        continue
+                    (bin_dir / Path(member).name).write_bytes(zf.read(member))
+        _extract_or_purge(archive, _x)
+    if not (bin_dir / "llama-server.exe").exists():
+        raise RuntimeError("llama-server.exe missing from the llama.cpp archive")
+
+def download_cohere_model(model_id: str = "nano"):
+    if _fake_download():
+        _simulate_download()
+        return
+    spec = COHERE_MODELS.get(model_id)
+    if spec is None:
+        raise ValueError(f"Unknown Cohere model: {model_id}")
+    target = MODELS_DIR / "cohere"
+    target.mkdir(parents=True, exist_ok=True)
+    vad = target / "silero_vad.onnx"
+    if not vad.exists():
+        _install_silero_vad(vad)
+    for name, url in spec["files"].items():
+        dst = target / name
+        if not dst.exists():
+            _download(url, dst, "downloading-models")
+
+def start_cohere_model_download(model_id: str) -> bool:
+    with _job_lock:
+        if not _job["done"]:
+            return False
+        _cancel_ev.clear()
+        _job.update(engine="cohere", phase="starting", detail="", progress=None,
+                    error=None, done=False)
+
+    def run():
+        try:
+            download_cohere_model(model_id)
+            _set_job(phase="done", detail="", done=True)
+        except _Cancelled:
+            _set_job(phase="cancelled", detail="", error=None, done=True)
+        except Exception as e:
+            logger.exception("Cohere model download failed")
+            _set_job(phase="error", error=str(e), done=True)
+
+    threading.Thread(target=run, daemon=True).start()
+    return True
+
 def install(engine_id: str, source_dir: Path, repo_dir: Path):
     _set_job(engine=engine_id, phase="starting", detail="", error=None, done=False)
     dest = PACKS_DIR / engine_id
@@ -634,6 +724,13 @@ def install(engine_id: str, source_dir: Path, repo_dir: Path):
             _install_qwen3_runtime()
             download_qwen3_models()
             manifest["models_dir"] = "../../models/qwen3"
+        elif engine_id == "cohere":
+            _install_cohere_runtime()
+            download_cohere_model(manifest.get("default_model", "nano"))
+            manifest["models_dir"] = "../../models/cohere"
+        elif engine_id == "cohere-stream":
+            _install_cohere_runtime()
+            download_cohere_model(manifest.get("default_model", "nano"))
         elif engine_id == "nano":
             _install_nano_binary(dest)
             download_nano_models()

@@ -2,7 +2,7 @@ import * as api from './lib/api.js';
 import { state } from './lib/state.js';
 import { $, $$, escHtml, label, fillOpts, matchDeviceValue, shortSrc, shortTgt } from './lib/util.js';
 import { foot, toast, dialog, setTog, togState, closePop, closeDrawer, closeMenus, openMenu } from './lib/ui.js';
-import { engById, engName, engRank, engShort } from './core/engines.js';
+import { engById, engName, engRank, engShort, preferredModel, rememberModel, sharedModelPair, dualModelChecks } from './core/engines.js';
 import { setLangData, setSupportedTargets, targetLangOpts, tgtName, langName, transSrc } from './core/lang.js';
 import { initSettings, openSettings, closeSettings, pollInstall, ccApplyWin, ccPopulateWinPickers, gatePreviewGated } from './features/settings.js';
 import { normalizeForBlocklist, stripBlockedPhrases, stripOtherAlphabets, stripCommittedOverlap, hasRepetition, endsWithSentenceEnder } from './lib/text.js';
@@ -154,7 +154,7 @@ import { initDownloads, runModelDownload } from './features/downloads.js';
       var e = engById(c.engine);
       if (e) {
         if (!c.model || e.models.indexOf(c.model) < 0) {
-          var cfgModel = state.engineInfo.engine_models && state.engineInfo.engine_models[e.id];
+          var cfgModel = preferredModel(e);
 
           var hwDefault = (e.id === 'whisper-batch' && !state.engineInfo.has_nvidia_gpu) ? 'small' : e.default_model;
           c.model = cfgModel || hwDefault || e.models[0] || '';
@@ -248,7 +248,8 @@ import { initDownloads, runModelDownload } from './features/downloads.js';
     var lockModel = (r === 'them' && sharedModelBoth() && e && e.models.length > 1);
     if (lockModel) c.model = TR.you.model;
     var mSel = $('[data-cfg="model"]', dc);
-    fillOpts(mSel, (e ? e.models : []).map(function (m) { return { v: m, n: m }; }), c.model);
+    var mLabels = (e && e.model_labels) || {};
+    fillOpts(mSel, (e ? e.models : []).map(function (m) { return { v: m, n: mLabels[m] || m }; }), c.model);
     if (mSel) mSel.disabled = lockModel;
 
     var mVal = $('.mdl-val', dc);
@@ -808,6 +809,7 @@ import { initDownloads, runModelDownload } from './features/downloads.js';
     var eng = c.engine, need;
     if (eng === 'parakeet') need = c.src === 'ja' ? 'parakeet-ja' : 'parakeet-tdt-0.6b-v3-int8';
     else if (eng === 'whisper' || eng === 'whisper-batch') need = c.model || 'large-v3-turbo';
+    else if (eng === 'cohere' || eng === 'cohere-stream') need = c.model || 'nano';
     else return true;
     var md;
     try {
@@ -850,7 +852,7 @@ import { initDownloads, runModelDownload } from './features/downloads.js';
   function slotsFrame(want) {
     var msg = { action: 'set_slots' };
 
-    if (want.you && want.them && sharedModelPair() && TR.them.model !== TR.you.model) {
+    if (want.you && want.them && sharedModelPair(TR) && TR.them.model !== TR.you.model) {
       TR.them.model = TR.you.model; renderDrawer('them'); renderStrip('them'); save();
     }
     ['you', 'them'].forEach(function (r) {
@@ -940,18 +942,13 @@ import { initDownloads, runModelDownload } from './features/downloads.js';
     }
   }
 
-  var BATCH_ENGINES = { nano: true, qwen3: true, parakeet: true, 'whisper-batch': true };
-  var STREAM_ENGINES = { whisper: true, 'parakeet-stream': true, 'nemotron-stream': true };
+  var BATCH_ENGINES = { nano: true, qwen3: true, parakeet: true, 'whisper-batch': true, cohere: true };
+  var STREAM_ENGINES = { whisper: true, 'cohere-stream': true, 'parakeet-stream': true, 'nemotron-stream': true };
   var streamSlot = null;
 
   function concurrentCapable(e) { return !!(BATCH_ENGINES[e] || STREAM_ENGINES[e]); }
 
-  var MODEL_LOCK_ENGINES = { 'whisper-batch': true };
-
-  function sharedModelPair() {
-    return !!TR.you.engine && TR.you.engine === TR.them.engine && !!MODEL_LOCK_ENGINES[TR.you.engine];
-  }
-  function sharedModelBoth() { return bothRunning() && sharedModelPair(); }
+  function sharedModelBoth() { return bothRunning() && sharedModelPair(TR); }
   function isWhisper(e) { return e === 'whisper' || e === 'whisper-batch'; }
 
   function canRunBoth() {
@@ -976,8 +973,10 @@ import { initDownloads, runModelDownload } from './features/downloads.js';
     if (!youDev || (!themDev && !isProgram('them'))) { foot('Dual needs a microphone and a desktop device'); return; }
     var gen = ++startGen;
     return activate(gen, async function () {
-    if (!(await ensureEngineModel(TR.you)) || !(await ensureEngineModel(TR.them))) { setIdle(); return; }
-    if (gen !== startGen) return;
+    for (var slot of dualModelChecks(TR)) {
+      if (!(await ensureEngineModel(slot))) { setIdle(); return; }
+      if (gen !== startGen) return;
+    }
     await loadDevices();
     if (gen !== startGen) return;
     userClosing = false;
@@ -994,7 +993,7 @@ import { initDownloads, runModelDownload } from './features/downloads.js';
     if (!keptStream) resetOffsets();
     if (!wasLive) { capturing = false; clearMeters(); }
 
-    var heavy = ['whisper', 'whisper-batch', 'qwen3'];
+    var heavy = ['whisper', 'whisper-batch', 'qwen3', 'cohere', 'cohere-stream'];
     var slow = heavy.indexOf(TR.you.engine) >= 0 || heavy.indexOf(TR.them.engine) >= 0;
     refreshStatus();
     foot(slow ? 'Dual: loading model, this can take up to a minute…' : 'Dual: starting…');
@@ -1236,11 +1235,6 @@ import { initDownloads, runModelDownload } from './features/downloads.js';
   document.addEventListener('click', closePop);
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closePop(); closeDrawer(); closeMenus(); closeSettings(); } });
 
-  function rememberModel(engine, model) {
-    if (!state.engineInfo || !engine || !model) return;
-    (state.engineInfo.engine_models = state.engineInfo.engine_models || {})[engine] = model;
-  }
-
   ['you', 'them'].forEach(function (r) {
     var dc = $('#dc-' + r), c = TR[r];
     var engSel = $('[data-cfg="engine"]', dc), mdlSel = $('[data-cfg="model"]', dc),
@@ -1253,8 +1247,8 @@ import { initDownloads, runModelDownload } from './features/downloads.js';
       var e = engById(c.engine);
       if (e) {
         var other = TR[r === 'you' ? 'them' : 'you'];
-        c.model = (other.engine === e.id && other.model)
-          || (state.engineInfo.engine_models && state.engineInfo.engine_models[e.id])
+        c.model = (other.engine === e.id && other.model && e.models.indexOf(other.model) >= 0 && other.model)
+          || preferredModel(e)
           || e.default_model || e.models[0] || '';
         rememberModel(e.id, c.model);
         if (e.languages.indexOf(c.src) < 0) c.src = e.languages[0] || 'auto';

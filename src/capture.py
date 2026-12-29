@@ -51,12 +51,13 @@ def _tag_result(text: str, stream: str) -> str:
     return json.dumps(obj)
 
 def _model_for(engine_id: str) -> str:
+    manifest = CATALOG.manifests.get(engine_id, {})
+    allowed = manifest.get("models") or []
     chosen = _get_engine_models().get(engine_id)
-    if chosen:
+    if chosen and (not allowed or chosen in allowed):
         return chosen
     if engine_id == "whisper-batch":
         return "large-v3-turbo" if engine_install._has_nvidia_gpu() else "small"
-    manifest = CATALOG.manifests.get(engine_id, {})
     return manifest.get("default_model", "default")
 
 class EnginePool:
@@ -319,7 +320,7 @@ class Slot:
 
 _slots: dict[str, Slot] = {}
 _DEFAULT_ENGINE = "nano"
-_SHARED_ENGINES = {"qwen3", "whisper-batch"}
+_SHARED_ENGINES = {"qwen3", "whisper-batch", "cohere"}
 
 _spawning_slots: dict[str, "tuple[str, str, str | None]"] = {}
 

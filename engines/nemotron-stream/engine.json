@@ -1,8 +1,8 @@
 {
   "id": "nemotron-stream",
   "kind": "asr",
-  "name": "Nemotron 3.5 ASR Streaming (CPU)",
-  "description": "NVIDIA Nemotron 3.5 (2026), a 0.6B multilingual recognizer streamed word-by-word.",
+  "name": "Nemotron 3.5 ASR (CPU, true streaming)",
+  "description": "NVIDIA Nemotron 3.5 (2026), a 0.6B multilingual recognizer with native word-by-word streaming.",
   "protocol": 1,
   "experimental": true,
   "entry": "engine_server.py",
